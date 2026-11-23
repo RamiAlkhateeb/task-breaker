@@ -5,11 +5,7 @@
 @inject GeminiService Gemini
 @inject SettingsService Settings
 @inject NxtText L
-
-@if (!string.IsNullOrEmpty(status))
-{
-    <div class="composer-status" role="status">@status</div>
-}
+@inject ToastService Toasts
 
 <NxtComposer @bind-Value="text" OnSubmit="_ => Submit()" CssClass="composer"
              Placeholder="@T["plan_placeholder"]" SendLabel="@T["submit"]" SpeechLanguage="@speechLanguage" />
@@ -97,7 +93,6 @@
     [Parameter] public EventCallback OnCreated { get; set; }
 
     private string text = "";
-    private string? status;
     private string? error;
     private string speechLanguage = SettingsService.DefaultSpeechLanguage;
     private bool showSheet;
@@ -118,7 +113,6 @@
     private void Submit()
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        status = null;
         error = null;
         planType = TaskScheduleType.DayWeek;
         planDate = DateTime.Today;
@@ -183,7 +177,7 @@
 
                 showSheet = false;
                 text = "";
-                status = T.F("added_tasks_to_day", T.Tasks(titles.Count), T.DayLabel(date));
+                Toasts.Show(T.F("added_tasks_to_day", T.Tasks(titles.Count), T.DayLabel(date)));
                 await OnCreated.InvokeAsync();
                 return;
             }
@@ -213,7 +207,7 @@
 
             showSheet = false;
             text = "";
-            status = T.F("added_to_days", T.Days(touched));
+            Toasts.Show(T.F("added_to_days", T.Days(touched)));
             await OnCreated.InvokeAsync();
         }
         catch (Exception ex)
