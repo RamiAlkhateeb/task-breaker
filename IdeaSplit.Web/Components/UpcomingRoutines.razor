@@ -1,0 +1,22 @@
+@using IdeaSplit.Shared.Models
+
+@* Repeating tasks still to come on a day: shown ahead of time, added as real tasks on the day itself. *@
+@if (Routines.Count > 0)
+{
+    <ul class="upcoming-routines" aria-label="@T["upcoming_routines"]">
+        @foreach (var routine in Routines)
+        {
+            <li @key="routine.Id">
+                <NxtIcon Name="repeat" />
+                <span class="task-main">
+                    <span class="task-title" dir="auto">@routine.Title</span>
+                    <span class="task-project">@T["upcoming_routine_hint"]</span>
+                </span>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<Routine> Routines { get; set; } = [];
+}

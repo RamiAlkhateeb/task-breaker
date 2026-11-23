@@ -22,6 +22,20 @@ public class Routine
     public bool RepeatsOn(DateTime date) => (Days & (1 << (int)date.DayOfWeek)) != 0;
 
     /// <summary>
+    /// The routines whose task for <paramref name="date"/> is still to come: they repeat that day and haven't
+    /// added it yet (that happens on the day itself). Past days get none.
+    /// </summary>
+    public static List<Routine> UpcomingOn(IEnumerable<Routine> routines, DateTime date, DateTime today, IEnumerable<Guid> existingTaskIds)
+    {
+        if (date.Date < today.Date) return [];
+        var existing = existingTaskIds.ToHashSet();
+        return routines
+            .Where(routine => routine.RepeatsOn(date) && routine.GeneratedThrough < date.Date && !existing.Contains(routine.TaskIdFor(date.Date)))
+            .OrderBy(routine => routine.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
     /// The id of this routine's task on <paramref name="date"/>. Every device works out the same id, so two
     /// devices adding the same day's task produce one task, not two.
     /// </summary>
