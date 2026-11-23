@@ -3,6 +3,7 @@
 @using IdeaSplit.Shared.Data
 @using IdeaSplit.Shared.Models
 @inject IProjectStore ProjectStore
+@inject IRoutineStore Routines
 @inject NavigationManager Nav
 
 @* Opens the day project for a date, or lets the user start one by adding its first task. *@
@@ -12,7 +13,8 @@
         <button class="btn btn-link icon-button back-button" title="@T["back"]" aria-label="@T["back"]" @onclick='() => Nav.NavigateTo("/")'><NxtIcon Name="arrow-left" CssClass="flip-rtl" /></button>
         <h1 dir="auto">@T.DayName(day)</h1>
         <p class="project-meta"><DueChip Date="day" Type="TaskScheduleType.DayWeek" /></p>
-        <p class="today-empty">@T["day_empty"]</p>
+        @if (upcoming.Count > 0) { <UpcomingRoutines Routines="upcoming" /> }
+        else { <p class="today-empty">@T["day_empty"]</p> }
         <div class="add-task-row">
             <NxtIcon Name="plus" CssClass="add-task-glyph" />
             <input class="add-task-input" dir="auto" placeholder="@T["add_task_placeholder"]" @bind="newTaskText" @bind:event="oninput"
@@ -34,6 +36,7 @@
 
     private DateTime? date;
     private bool checkedExisting;
+    private List<Routine> upcoming = [];
     private string newTaskText = "";
 
     protected override async Task OnParametersSetAsync()
@@ -46,6 +49,7 @@
             .OrderBy(project => project.CreatedAt)
             .FirstOrDefault();
         if (existing is not null) { Nav.NavigateTo($"project/{existing.Id}", replace: true); return; }
+        upcoming = Routine.UpcomingOn(await Routines.GetRoutinesAsync(), date.Value, DateTime.Today, []);
         checkedExisting = true;
     }
 

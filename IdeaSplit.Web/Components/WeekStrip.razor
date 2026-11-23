@@ -1,6 +1,9 @@
+@using IdeaSplit.Shared.Data
 @using IdeaSplit.Shared.Models
+@inject IRoutineStore Routines
 
-@* The next seven days with how many tasks are still open on each; tap one to open that day. *@
+@* The next seven days with how many tasks are still open on each (repeating tasks still to come included);
+   tap one to open that day. *@
 <nav class="week-strip" aria-label="@T["week_strip"]">
     @for (var offset = 0; offset < 7; offset++)
     {
@@ -18,7 +21,14 @@
 @code {
     [Parameter, EditorRequired] public List<Project> Projects { get; set; } = [];
 
-    private int OpenOn(DateTime date) => Projects
-        .Where(project => project.ScheduleType == TaskScheduleType.DayWeek && project.ScheduleDate?.Date == date)
-        .Sum(project => project.Tasks.Count(task => task.ParentTaskId is null && !task.IsDone));
+    private List<Routine> routines = [];
+
+    protected override async Task OnInitializedAsync() => routines = await Routines.GetRoutinesAsync();
+
+    private int OpenOn(DateTime date)
+    {
+        var days = Projects.Where(project => project.ScheduleType == TaskScheduleType.DayWeek && project.ScheduleDate?.Date == date).ToList();
+        return days.Sum(project => project.Tasks.Count(task => task.ParentTaskId is null && !task.IsDone))
+            + Routine.UpcomingOn(routines, date, DateTime.Today, days.SelectMany(project => project.Tasks).Select(task => task.Id)).Count;
+    }
 }

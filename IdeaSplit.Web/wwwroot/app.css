@@ -396,3 +396,7 @@ body:has(.composer) .nxt-toast { bottom: calc(86px + env(safe-area-inset-bottom,
 .routine-list li strong { overflow-wrap: anywhere; }
 .routine-list li span { font-size: 13px; color: var(--nxt-text-2); }
 .account-delete { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--nxt-danger); cursor: pointer; }
+.upcoming-routines { margin: 4px 0 8px; padding: 0; list-style: none; }
+.upcoming-routines li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; color: var(--color-text-secondary); border-top: 1px dashed var(--color-border); }
+.upcoming-routines li:first-child { border-top: 0; }
+.upcoming-routines li > .nxt-icon { flex: 0 0 24px; width: 20px; height: 20px; color: var(--color-primary); opacity: .8; }

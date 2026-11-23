@@ -78,6 +78,11 @@
             }
         </div>
 
+        @if (project.ScheduleType == TaskScheduleType.DayWeek && project.ScheduleDate is { } projectDate)
+        {
+            <UpcomingRoutines Routines="@Routine.UpcomingOn(routines, projectDate, DateTime.Today, project.Tasks.Select(task => task.Id))" />
+        }
+
         @if (done.Count > 0)
         {
             <button type="button" class="completed-toggle" @onclick="() => showCompleted = !showCompleted"><NxtIcon Name="@(showCompleted ? "chevron-down" : "chevron-right")" CssClass="flip-rtl" /> @T.F("completed", done.Count)</button>

@@ -23,6 +23,19 @@ public class RoutineTests
     }
 
     [Fact]
+    public void Future_days_show_the_repeating_tasks_still_to_come()
+    {
+        var gym = new Routine { Title = "Gym", Days = MonWedFri, GeneratedThrough = Monday };
+        var wednesday = Monday.AddDays(2);
+
+        Assert.Equal([gym], Routine.UpcomingOn([gym], wednesday, Monday, []));
+        Assert.Empty(Routine.UpcomingOn([gym], Monday.AddDays(1), Monday, []));            // not a gym day
+        Assert.Empty(Routine.UpcomingOn([gym], Monday, Monday, []));                       // today's was added already
+        Assert.Empty(Routine.UpcomingOn([gym], wednesday, Monday, [gym.TaskIdFor(wednesday)])); // already a real task
+        Assert.Empty(Routine.UpcomingOn([gym], Monday.AddDays(-5), Monday, []));            // past days
+    }
+
+    [Fact]
     public async Task A_due_routine_adds_its_task_once()
     {
         await _store.SaveRoutineAsync(new Routine { Title = "Gym", Days = MonWedFri, GeneratedThrough = Monday.AddDays(-1) });

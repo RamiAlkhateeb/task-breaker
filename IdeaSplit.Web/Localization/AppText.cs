@@ -243,7 +243,9 @@ public sealed class AppText
             ["delete_account"] = "Delete account",
             ["confirm_delete_account"] = "Delete your account and every project in it, on all your devices? This can't be undone. Export a backup first if you might want them later.",
             ["delete_account_unavailable"] = "Account deletion isn't set up on the server yet.",
-            ["account_deleted"] = "Your account and its data were deleted."
+            ["account_deleted"] = "Your account and its data were deleted.",
+            ["upcoming_routines"] = "Repeating tasks for this day",
+            ["upcoming_routine_hint"] = "Repeating · added on the day"
         },
         ["ar"] = new()
         {
@@ -416,7 +418,9 @@ public sealed class AppText
             ["delete_account"] = "حذف الحساب",
             ["confirm_delete_account"] = "حذف حسابك وكل مشاريعه على جميع أجهزتك؟ لا يمكن التراجع عن ذلك. صدّر نسخة احتياطية أولًا إن كنت قد تحتاجها لاحقًا.",
             ["delete_account_unavailable"] = "حذف الحساب غير مُعدّ على الخادم بعد.",
-            ["account_deleted"] = "حُذف حسابك وبياناته."
+            ["account_deleted"] = "حُذف حسابك وبياناته.",
+            ["upcoming_routines"] = "المهام المتكررة لهذا اليوم",
+            ["upcoming_routine_hint"] = "متكررة · تُضاف في يومها"
         }
     };
 }
