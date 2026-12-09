@@ -28,6 +28,12 @@ jobs:
       - name: Test
         run: dotnet test IdeaSplit.Tests --no-restore
 
+      # The function tests use node:sqlite as a stand-in for D1 (Node 22.13 or later).
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Test the AI function
         run: node --test tests/functions/*.test.mjs
 
@@ -50,10 +56,6 @@ jobs:
 
       - name: Deploy to Cloudflare Pages
         env:
-          WRANGLER_LOG: debug
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          # This prints the exact Pages projects available to the configured token.
-          
-          npx --yes wrangler@4 pages deploy publish/wwwroot --project-name=task-breaker
+        run: npx --yes wrangler@4 pages deploy publish/wwwroot --project-name=task-breaker

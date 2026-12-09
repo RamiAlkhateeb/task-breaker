@@ -24,6 +24,12 @@ jobs:
       - name: Test
         run: dotnet test IdeaSplit.Tests
 
+      # The function tests use node:sqlite as a stand-in for D1 (Node 22.13 or later).
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Test the AI function
         run: node --test tests/functions/*.test.mjs
 

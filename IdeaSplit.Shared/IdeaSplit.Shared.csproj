@@ -14,4 +14,8 @@
     <ProjectReference Include="..\lib\Nxt.UI\Nxt.UI.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeaSplit.Tests" />
+  </ItemGroup>
+
 </Project>

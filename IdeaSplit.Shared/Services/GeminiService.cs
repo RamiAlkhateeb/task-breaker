@@ -200,15 +200,28 @@ public class GeminiService
         return answer!;
     }
 
-    private static DateTime ClampDate(DateTime date, DateTime today) =>
+    /// <summary>Keeps a suggested date between today and the furthest day the assistant may plan.</summary>
+    internal static DateTime ClampDate(DateTime date, DateTime today) =>
         date < today ? today : date > today.AddDays(MaxPlanDays) ? today.AddDays(MaxPlanDays) : date;
 
-    private static List<List<string>> SplitEvenly(List<string> tasks, int dayCount)
+    /// <summary>
+    /// Spreads <paramref name="tasks"/> over <paramref name="dayCount"/> days in order. With at least one task per
+    /// day every day gets some and the counts differ by at most one; with fewer tasks than days they are spaced
+    /// out from the first day to the last, so the days nearest the deadline are never all left empty.
+    /// </summary>
+    internal static List<List<string>> SplitEvenly(List<string> tasks, int dayCount)
     {
-        var perDay = (int)Math.Ceiling(tasks.Count / (double)dayCount);
-        return Enumerable.Range(0, dayCount)
-            .Select(index => tasks.Skip(index * perDay).Take(perDay).ToList())
-            .ToList();
+        if (dayCount <= 0) return [];
+        var days = Enumerable.Range(0, dayCount).Select(_ => new List<string>()).ToList();
+        var count = tasks.Count;
+        for (var index = 0; index < count; index++)
+        {
+            var day = count >= dayCount
+                ? (int)((long)index * dayCount / count)
+                : count == 1 ? 0 : (int)Math.Round(index * (dayCount - 1) / (double)(count - 1), MidpointRounding.AwayFromZero);
+            days[day].Add(tasks[index]);
+        }
+        return days;
     }
 
     private sealed class TaskListResult { [JsonPropertyName("tasks")] public List<string> Tasks { get; set; } = []; }
