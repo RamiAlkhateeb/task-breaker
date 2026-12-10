@@ -245,7 +245,20 @@ public sealed class AppText
             ["delete_account_unavailable"] = "Account deletion isn't set up on the server yet.",
             ["account_deleted"] = "Your account and its data were deleted.",
             ["upcoming_routines"] = "Repeating tasks for this day",
-            ["upcoming_routine_hint"] = "Repeating · added on the day"
+            ["upcoming_routine_hint"] = "Repeating · added on the day",
+            ["pick_date_chip"] = "Pick a date",
+            ["keep_words"] = "Not a date",
+            ["break_down_ai"] = "Break down with AI",
+            ["enter_to_plan"] = "Send to plan this with AI",
+            ["task_details"] = "Task details",
+            ["task_title"] = "Task",
+            ["notes"] = "Notes",
+            ["notes_placeholder"] = "Add details, links or reminders…",
+            ["subtasks"] = "Sub-tasks",
+            ["done"] = "Done",
+            ["duplicated_next_day"] = "Copied to the next day",
+            ["captcha_failed"] = "The security check didn't load. Check your connection and reopen Settings.",
+            ["error_captcha"] = "The security check failed. Please try again."
         },
         ["ar"] = new()
         {
@@ -420,7 +433,20 @@ public sealed class AppText
             ["delete_account_unavailable"] = "حذف الحساب غير مُعدّ على الخادم بعد.",
             ["account_deleted"] = "حُذف حسابك وبياناته.",
             ["upcoming_routines"] = "المهام المتكررة لهذا اليوم",
-            ["upcoming_routine_hint"] = "متكررة · تُضاف في يومها"
+            ["upcoming_routine_hint"] = "متكررة · تُضاف في يومها",
+            ["pick_date_chip"] = "اختر تاريخًا",
+            ["keep_words"] = "ليس تاريخًا",
+            ["break_down_ai"] = "قسّمها بالذكاء الاصطناعي",
+            ["enter_to_plan"] = "أرسل لتخطيطها بالذكاء الاصطناعي",
+            ["task_details"] = "تفاصيل المهمة",
+            ["task_title"] = "المهمة",
+            ["notes"] = "ملاحظات",
+            ["notes_placeholder"] = "أضف تفاصيل أو روابط أو تذكيرات…",
+            ["subtasks"] = "المهام الفرعية",
+            ["done"] = "تم",
+            ["duplicated_next_day"] = "نُسخت إلى اليوم التالي",
+            ["captcha_failed"] = "لم يُحمَّل التحقق الأمني. تحقق من اتصالك وأعد فتح الإعدادات.",
+            ["error_captcha"] = "فشل التحقق الأمني. حاول مرة أخرى."
         }
     };
 }

@@ -103,7 +103,7 @@ textarea.form-control { min-height: 120px; }
 .progress-summary { display: flex; justify-content: flex-end; margin-bottom: 8px; color: var(--color-text-secondary); font-size: .875rem; }
 .task-row { display: flex; align-items: center; gap: 10px; padding-block: 8px; padding-inline: 4px 8px; margin: 0 -4px; border-radius: var(--radius-sm); transition: background-color .15s ease; }
 .task-row:hover, .task-row:focus-within { background: var(--color-page); }
-.task-row input[type="checkbox"] {
+.task-row input[type="checkbox"], .task-sheet-head input[type="checkbox"] {
     appearance: none;
     -webkit-appearance: none;
     flex: 0 0 24px;
@@ -118,8 +118,8 @@ textarea.form-control { min-height: 120px; }
     place-content: center;
     transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
 }
-.task-row input[type="checkbox"]:hover { border-color: var(--color-primary); }
-.task-row input[type="checkbox"]::after {
+.task-row input[type="checkbox"]:hover, .task-sheet-head input[type="checkbox"]:hover { border-color: var(--color-primary); }
+.task-row input[type="checkbox"]::after, .task-sheet-head input[type="checkbox"]::after {
     content: "";
     width: 6px;
     height: 11px;
@@ -129,10 +129,10 @@ textarea.form-control { min-height: 120px; }
     transform: rotate(45deg) scale(0);
     transition: transform .15s ease;
 }
-.task-row input[type="checkbox"]:checked { background: var(--color-primary); border-color: var(--color-primary); }
-.task-row input[type="checkbox"]:checked::after { transform: rotate(45deg) scale(1); }
-.task-row input[type="checkbox"]:active { transform: scale(.88); }
-.task-row input[type="checkbox"]:focus-visible { outline: 3px solid var(--color-primary-light); outline-offset: 2px; }
+.task-row input[type="checkbox"]:checked, .task-sheet-head input[type="checkbox"]:checked { background: var(--color-primary); border-color: var(--color-primary); }
+.task-row input[type="checkbox"]:checked::after, .task-sheet-head input[type="checkbox"]:checked::after { transform: rotate(45deg) scale(1); }
+.task-row input[type="checkbox"]:active, .task-sheet-head input[type="checkbox"]:active { transform: scale(.88); }
+.task-row input[type="checkbox"]:focus-visible, .task-sheet-head input[type="checkbox"]:focus-visible { outline: 3px solid var(--color-primary-light); outline-offset: 2px; }
 .task-row .form-control { flex: 1; min-width: 0; }
 .task-menu-wrap { position: relative; flex: 0 0 auto; }
 .menu-backdrop { position: fixed; inset: 0; z-index: 45; }
@@ -329,7 +329,7 @@ textarea.form-control { min-height: 120px; }
 .swipe-row.swipe-ready::before { opacity: 1; }
 .swipe-surface { position: relative; background: var(--color-card-bg); }
 .task-row.swipe-surface { margin: 0; }
-.task-row input[type="checkbox"]:checked { animation: check-pop .25s ease; }
+.task-row input[type="checkbox"]:checked, .task-sheet-head input[type="checkbox"]:checked { animation: check-pop .25s ease; }
 @keyframes check-pop { 50% { transform: scale(1.18); } }
 
 /* ---- Sync state on Home ---- */
@@ -383,7 +383,7 @@ body:has(.composer) .nxt-toast { bottom: calc(86px + env(safe-area-inset-bottom,
 .onboarding li .nxt-icon { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; color: var(--color-primary); }
 
 /* ---- Repeating tasks ---- */
-.repeat-mark { width: 14px; height: 14px; margin-inline-start: 6px; vertical-align: -2px; color: var(--color-text-secondary); }
+.repeat-mark, .task-mark { width: 14px; height: 14px; margin-inline-start: 6px; vertical-align: -2px; color: var(--color-text-secondary); }
 .repeat-editor { display: grid; gap: 10px; padding-block: 4px 12px; padding-inline: 38px 0; }
 .repeat-days { display: flex; flex-wrap: wrap; gap: 6px; }
 .repeat-day { min-width: 48px; }
@@ -399,3 +399,61 @@ body:has(.composer) .nxt-toast { bottom: calc(86px + env(safe-area-inset-bottom,
 .upcoming-routines li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; color: var(--color-text-secondary); border-top: 1px dashed var(--color-border); }
 .upcoming-routines li:first-child { border-top: 0; }
 .upcoming-routines li > .nxt-icon { flex: 0 0 24px; width: 20px; height: 20px; color: var(--color-primary); opacity: .8; }
+
+/* ---- Quick add: chips above the plan box while a task is typed ---- */
+.composer-chips {
+    position: fixed;
+    left: 50%;
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    width: min(100% - 24px, 736px);
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 2px;
+}
+.composer-chips::-webkit-scrollbar { display: none; }
+.composer-chips .quick-date-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; box-shadow: var(--shadow-sm); }
+.composer-chips .quick-date-chip .nxt-icon { width: 15px; height: 15px; }
+.chip-date-picker { position: relative; }
+.chip-date-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.chip-ai { color: var(--color-primary); border-color: var(--color-primary-light); }
+.chip-undetect { color: var(--color-text-secondary); padding-inline: 10px; }
+.composer-chips-hint { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-pill); background: var(--color-card-bg); color: var(--color-text-secondary); font-size: .85rem; font-weight: 600; box-shadow: var(--shadow-sm); }
+.composer-chips-hint .nxt-icon { width: 15px; height: 15px; color: var(--color-primary); }
+
+/* ---- Task sheet ---- */
+.task-open { padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; min-height: 36px; justify-content: center; }
+.task-open:focus-visible { outline: 3px solid var(--color-primary-light); outline-offset: 2px; border-radius: var(--radius-sm); }
+.task-sheet { display: grid; gap: 4px; }
+.task-sheet-head { display: flex; align-items: flex-start; gap: 10px; }
+.task-sheet-head input[type="checkbox"].task-sheet-check { margin-top: 8px; }
+.task-sheet-title { flex: 1; min-width: 0; padding: 4px 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--color-text-main); font: inherit; font-size: 1.2rem; font-weight: 700; line-height: 1.4; resize: none; outline: 0; }
+.task-sheet-title:focus { border-bottom-color: var(--color-primary); }
+.task-sheet-where { margin: 0 0 6px 34px; margin-inline-start: 34px; color: var(--color-text-secondary); font-size: .85rem; }
+.task-sheet-label { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 6px; }
+.task-sheet-label .nxt-icon { width: 16px; height: 16px; color: var(--color-primary); }
+.task-sheet-notes { min-height: 84px; }
+.task-sheet-section { display: grid; }
+.task-sheet-section .quick-dates { margin: 0; }
+.task-sheet-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.task-sheet .repeat-editor { padding-inline: 0; }
+.task-sheet-sub { padding-inline-start: 4px; }
+.task-sheet-add { margin-top: 2px; }
+.task-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.task-sheet-actions .btn { min-height: 40px; }
+.task-sheet-actions .nxt-icon { width: 16px; height: 16px; }
+.task-sheet .chip-date-picker { position: relative; display: inline-flex; align-items: center; gap: 5px; }
+.task-sheet .quick-date-chip .nxt-icon { width: 15px; height: 15px; }
+.captcha-box { min-height: 65px; }
+
+/* ---- Loading screen (index.html), shown until the app has downloaded. nxt.js applies the theme before
+   first paint, so the Nxt colour tokens already match light or dark. ---- */
+.boot-screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--nxt-page, #f7f7f9); color: var(--nxt-text, #1c1c1e); font-family: var(--nxt-font, system-ui, sans-serif); }
+.boot-logo { width: 88px; height: 88px; border-radius: 22px; box-shadow: 0 10px 30px rgba(0, 0, 0, .12); animation: boot-in .4s ease both; }
+.boot-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -.01em; animation: boot-in .4s .05s ease both; }
+.boot-progress { width: min(200px, 60vw); height: 5px; border-radius: 999px; background: var(--nxt-border, #e5e5ea); overflow: hidden; }
+.boot-progress-bar { height: 100%; width: var(--blazor-load-percentage, 4%); min-width: 4%; border-radius: inherit; background: var(--nxt-accent, #ff2d55); transition: width .2s ease; }
+@keyframes boot-in { from { opacity: 0; transform: translateY(6px); } }

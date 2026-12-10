@@ -21,6 +21,8 @@ builder.Services.AddScoped<IRoutineStore>(sp => sp.GetRequiredService<LocalStora
 builder.Services.AddSingleton(new SupabaseConfig(
     builder.Configuration["Supabase:Url"] ?? "",
     builder.Configuration["Supabase:PublishableKey"] ?? ""));
+// Cloudflare Turnstile site key (public) for the sign-in form; empty turns the check off.
+builder.Services.AddSingleton(new IdeaSplit.Web.Services.CaptchaConfig(builder.Configuration["Turnstile:SiteKey"] ?? ""));
 builder.Services.AddScoped<SupabaseAuth>();
 builder.Services.AddScoped<SupabaseSync>();
 builder.Services.AddScoped<IdeaSplit.Web.Services.UndoService>();

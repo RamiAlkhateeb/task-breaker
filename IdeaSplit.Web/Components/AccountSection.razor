@@ -1,10 +1,12 @@
 @using IdeaSplit.Shared.Sync
-@implements IDisposable
+@implements IAsyncDisposable
 @inject SupabaseAuth Auth
 @inject SupabaseSync Sync
 @inject IJSRuntime JS
 @inject ToastService Toasts
 @inject NavigationManager Nav
+@inject IdeaSplit.Web.Services.CaptchaConfig Captcha
+@inject INxtLocale Locale
 
 @if (Auth.IsConfigured)
 {
@@ -48,11 +50,17 @@
             <NxtTextInput Id="account-password" Type="password" Value="@password" ValueChanged="v => password = v"
                           dir="ltr" autocomplete="current-password" @onkeydown="OnPasswordKeyDown" />
             <p class="account-hint">@T["password_hint"]</p>
+            @if (Captcha.IsEnabled)
+            {
+                @* Cloudflare Turnstile: keeps bots from creating accounts (and using up the free AI). *@
+                <div class="captcha-box" @ref="captchaElement"></div>
+                @if (captchaFailed) { <p class="account-hint account-status-error">@T["captcha_failed"]</p> }
+            }
             <div class="account-actions">
                 <NxtButton Variant="primary" OnClick="SignInAsync" Busy="busy" Disabled="@(!CanSubmit)">@T["sign_in"]</NxtButton>
                 <NxtButton Variant="secondary" OnClick="SignUpAsync" Disabled="@(busy || !CanSubmit)">@T["create_account"]</NxtButton>
             </div>
-            <button type="button" class="nxt-link account-forgot" disabled="@(!LooksLikeEmail(email) || busy)" @onclick="SendResetAsync">@T["forgot_password"]</button>
+            <button type="button" class="nxt-link account-forgot" disabled="@(!LooksLikeEmail(email) || busy || !CaptchaReady)" @onclick="SendResetAsync">@T["forgot_password"]</button>
         }
     </NxtSettingsSection>
 }
@@ -72,7 +80,55 @@
 
     private void Refresh() => InvokeAsync(StateHasChanged);
 
-    private bool CanSubmit => LooksLikeEmail(email) && password.Length >= MinPasswordLength;
+    private bool CanSubmit => LooksLikeEmail(email) && password.Length >= MinPasswordLength && CaptchaReady;
+
+    // ---- Turnstile ----
+    private ElementReference captchaElement;
+    private DotNetObjectReference<AccountSection>? self;
+    private string? captchaWidget;
+    private string captchaToken = "";
+    private bool captchaFailed;
+
+    private bool CaptchaReady => !Captcha.IsEnabled || captchaToken.Length > 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Draw the check whenever the sign-in form is showing and doesn't have one yet.
+        if (!Captcha.IsEnabled || Auth.IsSignedIn || !Auth.IsConfigured || captchaWidget is not null) return;
+        self ??= DotNetObjectReference.Create(this);
+        captchaWidget = "pending";
+        captchaWidget = await JS.InvokeAsync<string?>("nxtTaskCaptcha.render", captchaElement, Captcha.SiteKey, Locale.Language, self);
+    }
+
+    [JSInvokable]
+    public void OnCaptchaToken(string token)
+    {
+        captchaToken = token;
+        captchaFailed = false;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnCaptchaError()
+    {
+        captchaToken = "";
+        captchaFailed = true;
+        StateHasChanged();
+    }
+
+    /// <summary>A token is good for one request; get a new one for the next try.</summary>
+    private async Task RenewCaptchaAsync()
+    {
+        if (!Captcha.IsEnabled) return;
+        captchaToken = "";
+        if (Auth.IsSignedIn)
+        {
+            // The form is gone; draw a new check if it comes back (after signing out).
+            await JS.InvokeVoidAsync("nxtTaskCaptcha.remove", captchaWidget);
+            captchaWidget = null;
+        }
+        else await JS.InvokeVoidAsync("nxtTaskCaptcha.reset", captchaWidget);
+    }
 
     private const int MinPasswordLength = 6;
 
@@ -83,9 +139,9 @@
         if (args.Key == "Enter" && CanSubmit && !busy) await SignInAsync();
     }
 
-    private Task SignInAsync() => SubmitAsync(() => Auth.SignInAsync(email, password));
+    private Task SignInAsync() => SubmitAsync(() => Auth.SignInAsync(email, password, captchaToken));
 
-    private Task SignUpAsync() => SubmitAsync(() => Auth.SignUpAsync(email, password));
+    private Task SignUpAsync() => SubmitAsync(() => Auth.SignUpAsync(email, password, captchaToken));
 
     private async Task SubmitAsync(Func<Task<string?>> attempt)
     {
@@ -93,6 +149,7 @@
         try
         {
             var error = await attempt();
+            await RenewCaptchaAsync();
             if (error is not null) { Toasts.Show(Friendly(error), isError: true); return; }
             password = "";
             Toasts.Show(T.F("signed_in_as", Auth.Session!.Email));
@@ -106,6 +163,7 @@
         _ when error.Contains("Invalid login credentials", StringComparison.OrdinalIgnoreCase) => T["error_wrong_password"],
         _ when error.Contains("already registered", StringComparison.OrdinalIgnoreCase) => T["error_account_exists"],
         _ when error.Contains("Password should", StringComparison.OrdinalIgnoreCase) => T["error_weak_password"],
+        _ when error.Contains("captcha", StringComparison.OrdinalIgnoreCase) => T["error_captcha"],
         _ => error
     };
 
@@ -114,7 +172,8 @@
         busy = true;
         try
         {
-            var error = await Auth.SendPasswordResetAsync(email, Nav.BaseUri);
+            var error = await Auth.SendPasswordResetAsync(email, Nav.BaseUri, captchaToken);
+            await RenewCaptchaAsync();
             if (error is null) Toasts.Show(T.F("reset_sent", email.Trim()), durationMs: 6000);
             else Toasts.Show(Friendly(error), isError: true);
         }
@@ -163,9 +222,15 @@
         Toasts.Show(T["signed_out"]);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         Auth.Changed -= Refresh;
         Sync.StatusChanged -= Refresh;
+        if (captchaWidget is not null)
+        {
+            try { await JS.InvokeVoidAsync("nxtTaskCaptcha.remove", captchaWidget); }
+            catch (JSDisconnectedException) { }
+        }
+        self?.Dispose();
     }
 }

@@ -5,7 +5,9 @@
 // 400 (bad request) or 502/503.
 //
 // Pages project bindings (Settings > Bindings): Workers AI as "AI", and a KV namespace as "AI_LIMITS"
-// for the per-user daily count. Optional variables: AI_MODEL (tried first), AI_DAILY_LIMIT.
+// for the daily counts. Optional variables: AI_MODEL (tried first), AI_DAILY_LIMIT (per account, default 20) and
+// AI_NETWORK_DAILY_LIMIT (per network address across all accounts, default 60), so many throwaway accounts made from
+// one place can't use up the shared allowance.
 //
 // The Cloudflare account's free Workers AI allowance is shared with its other apps (e.g. the Makdous photo
 // worker); once it is used up for the day every model fails with error 4006, answered here as 429 "daily_allowance".
@@ -13,6 +15,8 @@
 // The larger model writes better plans; the small one is the fallback (same pair as the Makdous worker).
 const DEFAULT_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct"];
 const DEFAULT_DAILY_LIMIT = 20;
+const DEFAULT_NETWORK_DAILY_LIMIT = 60;
+const COUNT_TTL = 2 * 24 * 60 * 60;
 const MAX_PROMPT_CHARS = 16000;
 const SYSTEM_PROMPT =
     "You are the planning assistant of a to-do app. Answer only with JSON that matches the given schema. " +
@@ -32,12 +36,25 @@ export async function onRequestPost({ request, env }) {
     const schema = toJsonSchema(body.schema);
     if (!schema) return reply(400, { error: "Invalid schema." });
 
-    // Count the request before running it, so parallel requests can't slip past the limit; refund on failure.
+    // Count the request before running it, so parallel requests can't slip past the limits; refund on failure.
+    const today = new Date().toISOString().slice(0, 10);
     const limit = Number(env.AI_DAILY_LIMIT) || DEFAULT_DAILY_LIMIT;
-    const key = `${user.id}:${new Date().toISOString().slice(0, 10)}`;
+    const key = `${user.id}:${today}`;
     const used = Number(await env.AI_LIMITS.get(key)) || 0;
     if (used >= limit) return reply(429, { error: `Daily limit of ${limit} reached.` });
-    await env.AI_LIMITS.put(key, String(used + 1), { expirationTtl: 2 * 24 * 60 * 60 });
+
+    const networkLimit = Number(env.AI_NETWORK_DAILY_LIMIT) || DEFAULT_NETWORK_DAILY_LIMIT;
+    const network = request.headers.get("CF-Connecting-IP") || "unknown";
+    const networkKey = `net:${network}:${today}`;
+    const networkUsed = Number(await env.AI_LIMITS.get(networkKey)) || 0;
+    if (networkUsed >= networkLimit) return reply(429, { error: "network_limit", detail: "Too many requests from this network today." });
+
+    await env.AI_LIMITS.put(key, String(used + 1), { expirationTtl: COUNT_TTL });
+    await env.AI_LIMITS.put(networkKey, String(networkUsed + 1), { expirationTtl: COUNT_TTL });
+    const refundBoth = async () => {
+        await refund(env, key, used);
+        await refund(env, networkKey, networkUsed);
+    };
 
     const models = env.AI_MODEL ? [env.AI_MODEL, ...DEFAULT_MODELS.filter(model => model !== env.AI_MODEL)] : DEFAULT_MODELS;
     const messages = [
@@ -59,20 +76,20 @@ export async function onRequestPost({ request, env }) {
                 lastError = "the answer wasn't JSON";
             } catch (error) {
                 if (isAllowanceUsedUp(error)) {
-                    await refund(env, key, used);
+                    await refundBoth();
                     return reply(429, { error: "daily_allowance", detail: "The built-in AI has used up today's allowance." });
                 }
                 lastError = String(error?.message || error).slice(0, 200);
             }
         }
     }
-    await refund(env, key, used);
+    await refundBoth();
     return reply(502, { error: `The model didn't answer: ${lastError}` });
 }
 
 const isAllowanceUsedUp = error => /4006|allocation|neurons|quota/i.test(String(error?.message || error));
 
-const refund = (env, key, used) => env.AI_LIMITS.put(key, String(used), { expirationTtl: 2 * 24 * 60 * 60 });
+const refund = (env, key, used) => env.AI_LIMITS.put(key, String(used), { expirationTtl: COUNT_TTL });
 
 /** The model's answer as an object: already parsed (JSON mode), or the first {...} in its text. */
 export function readJson(response) {

@@ -28,6 +28,14 @@ public class SyncRowTests
     }
 
     [Fact]
+    public void Notes_are_sent_only_when_a_task_has_them()
+    {
+        Assert.Contains("notes", SentNames(TaskRow.From(new TaskItem { Title = "T", Notes = "oat milk" }, Guid.NewGuid())));
+        Assert.Contains("notes", SentNames(TaskRow.From(new TaskItem { Title = "T", Notes = "" }, Guid.NewGuid())));
+        Assert.DoesNotContain("notes", SentNames(TaskRow.From(new TaskItem { Title = "T", Notes = "oat milk" }, Guid.NewGuid(), includeNotes: false)));
+    }
+
+    [Fact]
     public void Routine_rows_send_only_table_columns()
     {
         var row = RoutineRow.From(new Routine { Title = "Gym", Days = Routine.EveryDay, GeneratedThrough = DateTime.Today }, Guid.NewGuid());

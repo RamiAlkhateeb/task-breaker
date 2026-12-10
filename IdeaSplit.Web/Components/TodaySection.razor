@@ -47,8 +47,8 @@
              data-label-right="@T["swipe_done"]" data-label-left="@T["swipe_tomorrow"]">
             <div class="swipe-surface task-row today-row">
                 <input type="checkbox" checked="@task.IsDone" @onchange="() => ToggleAsync(project, task)" aria-label="@T["mark_done"]" />
-                <a class="task-main today-task" href="@($"project/{project.Id}")">
-                    <span class="task-title" dir="auto">@task.Title@if (repeatingIds.Contains(task.Id)) {<NxtIcon Name="repeat" CssClass="repeat-mark" />}</span>
+                <button type="button" class="task-main task-open today-task" @onclick="() => sheet = (project.Id, task.Id)">
+                    <span class="task-title" dir="auto">@task.Title@if (repeatingIds.Contains(task.Id)) {<NxtIcon Name="repeat" CssClass="task-mark" />}@if (!string.IsNullOrWhiteSpace(task.Notes)) {<NxtIcon Name="file-text" CssClass="task-mark" />}</span>
                     @{ var subtasks = project.Tasks.Where(sub => sub.ParentTaskId == task.Id).ToList(); }
                     @if (!string.IsNullOrWhiteSpace(task.ProjectName) || subtasks.Count > 0)
                     {
@@ -57,7 +57,7 @@
                             @if (subtasks.Count > 0) { <span class="subtask-count">@($"{subtasks.Count(sub => sub.IsDone)}/{subtasks.Count}")</span> }
                         </span>
                     }
-                </a>
+                </button>
             </div>
         </div>
     }
@@ -73,12 +73,19 @@
             {
                 <div class="task-row today-row" @key="task.Id">
                     <input type="checkbox" checked="@task.IsDone" @onchange="() => ToggleAsync(project, task)" aria-label="@T["mark_done"]" />
-                    <span class="task-title task-complete" dir="auto">@task.Title</span>
+                    <button type="button" class="task-main task-open" @onclick="() => sheet = (project.Id, task.Id)">
+                        <span class="task-title task-complete" dir="auto">@task.Title</span>
+                    </button>
                 </div>
             }
         }
     }
 </section>
+
+@if (sheet is { } opened)
+{
+    <TaskSheet ProjectId="opened.Project" TaskId="opened.Task" ShowOpenProject="true" OnClose="() => sheet = null" OnChanged="OnChanged" />
+}
 
 @code {
     private const string DismissedKey = "nxt.task.carryover_dismissed";
@@ -95,6 +102,7 @@
     private List<(Project Project, List<TaskItem> Tasks)> overdue = [];
     private int total;
     private bool showDone;
+    private (Guid Project, Guid Task)? sheet;
     private bool carryOverDismissed = true;
     private HashSet<Guid> repeatingIds = [];
 

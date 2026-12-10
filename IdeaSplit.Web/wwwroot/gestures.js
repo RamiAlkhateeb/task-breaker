@@ -5,7 +5,8 @@ window.nxtTaskSwipe = (() => {
 
     function attach(container, dotnet) {
         if (!container || container._nxtSwipe) return;
-        let row = null, surface = null, startX = 0, startY = 0, dx = 0, horizontal = null;
+        let row = null, surface = null, startX = 0, startY = 0, dx = 0, horizontal = null, suppressClickUntil = 0;
+        const swallowClick = e => { if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); } };
 
         const reset = () => {
             if (surface) {
@@ -19,7 +20,7 @@ window.nxtTaskSwipe = (() => {
         const start = e => {
             const target = e.target;
             const candidate = target.closest("[data-swipe-id]");
-            if (!candidate || !container.contains(candidate) || target.closest("input, button, a, textarea, .drag-handle")) return;
+            if (!candidate || !container.contains(candidate) || target.closest("input, a, textarea, .drag-handle, button:not(.task-open)")) return;
             row = candidate;
             surface = row.querySelector(".swipe-surface") || row;
             startX = e.touches[0].clientX; startY = e.touches[0].clientY; dx = 0; horizontal = null;
@@ -46,6 +47,8 @@ window.nxtTaskSwipe = (() => {
         const end = () => {
             if (!row) return;
             const id = row.dataset.swipeId, direction = dx > 0 ? "right" : "left", done = horizontal && Math.abs(dx) >= threshold;
+            // A swipe that started on a task's title must not also open the task.
+            if (horizontal) suppressClickUntil = Date.now() + 400;
             reset();
             if (done) {
                 if (navigator.vibrate) navigator.vibrate(12);
@@ -57,7 +60,8 @@ window.nxtTaskSwipe = (() => {
         container.addEventListener("touchmove", move, { passive: false });
         container.addEventListener("touchend", end);
         container.addEventListener("touchcancel", reset);
-        container._nxtSwipe = { start, move, end, reset };
+        container.addEventListener("click", swallowClick, true);
+        container._nxtSwipe = { start, move, end, reset, swallowClick };
     }
 
     function detach(container) {
@@ -67,6 +71,7 @@ window.nxtTaskSwipe = (() => {
         container.removeEventListener("touchmove", handlers.move);
         container.removeEventListener("touchend", handlers.end);
         container.removeEventListener("touchcancel", handlers.reset);
+        container.removeEventListener("click", handlers.swallowClick, true);
         delete container._nxtSwipe;
     }
 

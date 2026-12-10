@@ -18,9 +18,17 @@
     <script src="_content/Nxt.UI/nxt.js"></script>
 </head>
 <body>
-    <div id="app">Loading...</div>
+    <div id="app">
+        <!-- Shown while the app downloads; Blazor replaces it. The bar follows Blazor's own load progress. -->
+        <div class="boot-screen" role="status" aria-label="NxtTask">
+            <img class="boot-logo" src="icons/icon-192.png" alt="" width="88" height="88" />
+            <div class="boot-name">NxtTask</div>
+            <div class="boot-progress" aria-hidden="true"><div class="boot-progress-bar"></div></div>
+        </div>
+    </div>
     <script src="sync.js"></script>
     <script src="realtime.js"></script>
+    <script src="captcha.js"></script>
     <script src="gestures.js"></script>
     <script src="lib/sortable/Sortable.min.js"></script>
     <script src="sort.js"></script>

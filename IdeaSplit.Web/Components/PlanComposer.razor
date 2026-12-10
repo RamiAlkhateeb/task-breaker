@@ -1,13 +1,46 @@
 @using IdeaSplit.Shared.Data
 @using IdeaSplit.Shared.Models
 @using IdeaSplit.Shared.Services
+@using IdeaSplit.Shared.Text
+@using IdeaSplit.Web.Services
 @inject IProjectStore ProjectStore
 @inject GeminiService Gemini
 @inject SettingsService Settings
 @inject NxtText L
 @inject ToastService Toasts
+@inject UndoService Undo
 
-<NxtComposer @bind-Value="text" OnSubmit="_ => Submit()" CssClass="composer"
+@* While a short task is typed: where it goes, and a way to have AI split it instead. Enter adds it right away. *@
+@if (!showSheet && !string.IsNullOrWhiteSpace(text))
+{
+    <div class="composer-chips" role="group" aria-label="@T["date"]">
+        @if (IsQuickTask)
+        {
+            <button type="button" class="quick-date-chip @(TargetDate == DateTime.Today ? "active" : "")" aria-pressed="@(TargetDate == DateTime.Today)" @onclick="() => Choose(DateTime.Today)">@T["today"]</button>
+            <button type="button" class="quick-date-chip @(TargetDate == DateTime.Today.AddDays(1) ? "active" : "")" aria-pressed="@(TargetDate == DateTime.Today.AddDays(1))" @onclick="() => Choose(DateTime.Today.AddDays(1))">@T["tomorrow"]</button>
+            @if (TargetDate > DateTime.Today.AddDays(1))
+            {
+                <span class="quick-date-chip active" aria-current="true"><NxtIcon Name="calendar" /> @T.DayName(TargetDate)</span>
+            }
+            @if (DetectedDate is not null && chosenDate is null)
+            {
+                @* The day came from the text ("…tomorrow"); this keeps those words in the title instead. *@
+                <button type="button" class="quick-date-chip chip-undetect" title="@T["keep_words"]" aria-label="@T["keep_words"]" @onclick="() => ignoreDetected = true"><NxtIcon Name="x" /></button>
+            }
+            <label class="quick-date-chip chip-date-picker" title="@T["pick_date_chip"]">
+                <NxtIcon Name="calendar" /> @T["pick_date_chip"]
+                <input type="date" min="@DateTime.Today.ToString("yyyy-MM-dd")" value="@TargetDate.ToString("yyyy-MM-dd")" @onchange="PickDate" aria-label="@T["pick_date_chip"]" />
+            </label>
+            <button type="button" class="quick-date-chip chip-ai" @onclick="BreakDown"><NxtIcon Name="sparkles" /> @T["break_down_ai"]</button>
+        }
+        else
+        {
+            <span class="composer-chips-hint"><NxtIcon Name="sparkles" /> @T["enter_to_plan"]</span>
+        }
+    </div>
+}
+
+<NxtComposer Value="@text" ValueChanged="OnTextChanged" OnSubmit="_ => Submit()" CssClass="composer"
              Placeholder="@T["plan_placeholder"]" SendLabel="@T["submit"]" SpeechLanguage="@speechLanguage" />
 
 @if (showSheet)
@@ -101,6 +134,16 @@
     private TaskScheduleType planType = TaskScheduleType.DayWeek;
     private DateTime? planDate = DateTime.Today;
 
+    // Quick add: a day the user tapped, whether a day found in the text is ignored, and "split with AI" chosen.
+    private DateTime? chosenDate;
+    private bool ignoreDetected;
+    private bool forceProject;
+
+    private QuickEntry Detected => ignoreDetected ? new QuickEntry(text.Trim(), null) : QuickDate.Parse(text, DateTime.Today);
+    private DateTime? DetectedDate => Detected.Date;
+    private DateTime TargetDate => (chosenDate ?? DetectedDate ?? DateTime.Today).Date;
+    private bool IsQuickTask => !forceProject && LooksLikeTask(Detected.Title);
+
     private DateTime MinDate => planType == TaskScheduleType.ProjectDeadline ? DateTime.Today.AddDays(1) : DateTime.Today;
     private string? MaxDateAttribute => planType == TaskScheduleType.ProjectDeadline
         ? DateTime.Today.AddDays(MaxDeadlineDays).ToString("yyyy-MM-dd")
@@ -110,13 +153,57 @@
 
     protected override async Task OnInitializedAsync() => speechLanguage = await Settings.GetSpeechLanguageAsync();
 
-    private void Submit()
+    private void OnTextChanged(string value)
+    {
+        text = value;
+        // A new entry starts fresh: no tapped day, and days in the text are read again.
+        if (string.IsNullOrWhiteSpace(value)) ResetQuick();
+    }
+
+    private void ResetQuick()
+    {
+        chosenDate = null;
+        ignoreDetected = false;
+        forceProject = false;
+    }
+
+    private void Choose(DateTime date) => chosenDate = date.Date;
+
+    private void PickDate(ChangeEventArgs e)
+    {
+        if (DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var date) && date >= DateTime.Today)
+            chosenDate = date;
+    }
+
+    private Task BreakDown()
+    {
+        forceProject = true;
+        return Submit();
+    }
+
+    private async Task Submit()
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         error = null;
+
+        // A short task goes straight onto its day, with Undo, instead of asking first.
+        if (IsQuickTask)
+        {
+            var entry = Detected;
+            var date = TargetDate;
+            var checkpoint = await Undo.CheckpointAsync();
+            await AddTasksToDayAsync(date, [entry.Title], null);
+            text = "";
+            ResetQuick();
+            await checkpoint.OfferAsync(T.F("added_tasks_to_day", T.Tasks(1), T.DayLabel(date)));
+            await OnCreated.InvokeAsync();
+            return;
+        }
+
         planType = TaskScheduleType.DayWeek;
-        planDate = DateTime.Today;
-        isTask = LooksLikeTask(text);
+        planDate = DetectedDate ?? DateTime.Today;
+        isTask = !forceProject && LooksLikeTask(text);
         showSheet = true;
     }
 
@@ -170,14 +257,19 @@
 
             if (isTask)
             {
-                // Added as typed, one task per line; no Gemini call (works without an API key).
-                var titles = idea.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+                // Added as typed, one task per line; no Gemini call (works without an API key). A line that names a
+                // day ("Dentist tomorrow") goes to that day, the rest to the chosen one.
+                var checkpoint = await Undo.CheckpointAsync();
+                var entries = idea.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)
+                    .Select(line => QuickDate.Parse(line, DateTime.Today)).ToList();
                 var date = planDate!.Value.Date;
-                await AddTasksToDayAsync(date, titles, null);
+                foreach (var group in entries.GroupBy(entry => entry.Date ?? date))
+                    await AddTasksToDayAsync(group.Key, group.Select(entry => entry.Title).ToList(), null);
 
                 showSheet = false;
                 text = "";
-                Toasts.Show(T.F("added_tasks_to_day", T.Tasks(titles.Count), T.DayLabel(date)));
+                ResetQuick();
+                await checkpoint.OfferAsync(T.F("added_tasks_to_day", T.Tasks(entries.Count), T.DayLabel(date)));
                 await OnCreated.InvokeAsync();
                 return;
             }
@@ -207,6 +299,7 @@
 
             showSheet = false;
             text = "";
+            ResetQuick();
             Toasts.Show(T.F("added_to_days", T.Days(touched)));
             await OnCreated.InvokeAsync();
         }

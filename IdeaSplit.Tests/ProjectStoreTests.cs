@@ -124,6 +124,34 @@ public class ProjectStoreTests
     }
 
     [Fact]
+    public async Task A_server_without_notes_never_wipes_them_here()
+    {
+        var day = Day(DateTime.Today, "A");
+        day.Tasks[0].Notes = "keep me";
+        var project = await SavedAsync(day);
+        await PushAllAsync();
+        var row = TaskRow.From(project.Tasks[0], User, includeNotes: false);
+        row.IsDone = true;
+        row.UpdatedAt = DateTimeOffset.UtcNow.AddMinutes(1);
+
+        await _store.ApplyRemoteAsync([ProjectRow.From(project, User)], [row]);
+
+        var task = (await _store.GetProjectAsync(project.Id))!.Tasks[0];
+        Assert.True(task.IsDone);
+        Assert.Equal("keep me", task.Notes);
+    }
+
+    [Fact]
+    public async Task Editing_notes_marks_the_task_for_upload()
+    {
+        var project = await SavedAsync(Day(DateTime.Today, "A"));
+        await PushAllAsync();
+        project.Tasks[0].Notes = "new note";
+        await _store.SaveProjectAsync(project);
+        Assert.Equal(["A"], (await _store.GetPendingAsync()).Tasks.Select(task => task.Title));
+    }
+
+    [Fact]
     public async Task Rows_deleted_on_the_server_are_removed_here()
     {
         var project = await SavedAsync(Day(DateTime.Today, "A"));
