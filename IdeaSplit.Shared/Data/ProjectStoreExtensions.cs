@@ -34,6 +34,26 @@ public static class ProjectStoreExtensions
         return target;
     }
 
+    /// <summary>
+    /// Copies a top-level <paramref name="task"/> (not done, with its sub-tasks and notes) onto the day project for
+    /// <paramref name="date"/>, creating that day if needed. Returns the day project.
+    /// </summary>
+    public static async Task<Project> DuplicateTaskToDayAsync(this IProjectStore store, Project source, TaskItem task, DateTime date)
+    {
+        var target = await store.GetOrCreateDayProjectAsync(date.Date);
+        var copy = new TaskItem
+        {
+            ProjectId = target.Id, Title = task.Title, ProjectName = task.ProjectName, Notes = task.Notes,
+            SortOrder = target.Tasks.Count(existing => existing.ParentTaskId is null)
+        };
+        target.Tasks.Add(copy);
+        target.Tasks.AddRange(source.Tasks.Where(sub => sub.ParentTaskId == task.Id).OrderBy(sub => sub.SortOrder)
+            .Select((sub, index) => new TaskItem { ProjectId = target.Id, ParentTaskId = copy.Id, Title = sub.Title, Notes = sub.Notes, SortOrder = index }));
+        target.IsArchived = false;
+        await store.SaveProjectAsync(target);
+        return target;
+    }
+
     /// <summary>Archives a project when all its top-level tasks are done, and brings it back when one is reopened.</summary>
     public static void UpdateArchivedState(this Project project) =>
         project.IsArchived = project.TotalCount > 0 && project.DoneCount == project.TotalCount;

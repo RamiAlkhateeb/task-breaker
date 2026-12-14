@@ -37,13 +37,15 @@ jobs:
 
       # Public by design (row-level security protects the data), so these are environment
       # variables, not secrets: Settings > Environments > Task-Breaker-Environment > Variables.
+      # TURNSTILE_SITE_KEY (Cloudflare Turnstile, public too) turns on the "are you human" check at sign-in; optional.
       - name: Write Supabase config
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
         run: |
-          jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_PUBLISHABLE_KEY" \
-            '{Supabase: {Url: $url, PublishableKey: $key}}' > IdeaSplit.Web/wwwroot/appsettings.json
+          jq -n --arg url "$SUPABASE_URL" --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg captcha "$TURNSTILE_SITE_KEY" \
+            '{Supabase: {Url: $url, PublishableKey: $key}, Turnstile: {SiteKey: $captcha}}' > IdeaSplit.Web/wwwroot/appsettings.json
 
       - name: Publish WASM app
         run: dotnet publish IdeaSplit.Web/IdeaSplit.Web.csproj -c Release -o publish

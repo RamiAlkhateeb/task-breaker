@@ -1,0 +1,273 @@
+@using IdeaSplit.Shared.Data
+@using IdeaSplit.Shared.Models
+@using IdeaSplit.Web.Services
+@inject IProjectStore ProjectStore
+@inject IRoutineStore Routines
+@inject UndoService Undo
+@inject ToastService Toasts
+
+@* Everything about one task in one place: title, notes, day, repeat, sub-tasks, duplicate and delete.
+   Title and notes are saved when the sheet closes; the other changes apply straight away. *@
+@if (project is not null && task is not null)
+{
+    <div class="composer-backdrop" @onclick="CloseAsync">
+        <div class="composer-sheet task-sheet" role="dialog" aria-modal="true" aria-label="@T["task_details"]" @onclick:stopPropagation="true">
+            <div class="task-sheet-head">
+                <input type="checkbox" class="task-sheet-check" checked="@task.IsDone" @onchange="ToggleDoneAsync" aria-label="@T["mark_done"]" />
+                <textarea class="task-sheet-title" dir="auto" rows="@TitleRows" @bind="title" @bind:event="oninput" aria-label="@T["task_title"]"></textarea>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(task.ProjectName) || IsDay)
+            {
+                <p class="task-sheet-where">@(task.ProjectName ?? T.ProjectTitle(project))</p>
+            }
+
+            <label class="form-label task-sheet-label" for="task-notes"><NxtIcon Name="file-text" /> @T["notes"]</label>
+            <textarea id="task-notes" class="form-control task-sheet-notes" dir="auto" rows="3" placeholder="@T["notes_placeholder"]"
+                      @bind="notes" @bind:event="oninput"></textarea>
+
+            @if (IsTopLevel && IsDay)
+            {
+                <div class="task-sheet-section">
+                    <span class="form-label task-sheet-label"><NxtIcon Name="calendar" /> @T["date"]</span>
+                    <div class="quick-dates">
+                        <button type="button" class="quick-date-chip @(Day == DateTime.Today ? "active" : "")" @onclick="() => MoveToAsync(DateTime.Today)">@T["today"]</button>
+                        <button type="button" class="quick-date-chip @(Day == DateTime.Today.AddDays(1) ? "active" : "")" @onclick="() => MoveToAsync(DateTime.Today.AddDays(1))">@T["tomorrow"]</button>
+                        @if (Day > DateTime.Today.AddDays(1) || Day < DateTime.Today)
+                        {
+                            <span class="quick-date-chip active">@T.DayLabel(Day)</span>
+                        }
+                        <label class="quick-date-chip chip-date-picker">
+                            <NxtIcon Name="calendar" /> @T["pick_date_chip"]
+                            <input type="date" value="@Day.ToString("yyyy-MM-dd")" @onchange="PickDateAsync" aria-label="@T["pick_date_chip"]" />
+                        </label>
+                    </div>
+                </div>
+
+                <div class="task-sheet-section">
+                    <span class="form-label task-sheet-label"><NxtIcon Name="repeat" /> @T["repeat_days"]</span>
+                    @if (routine is not null)
+                    {
+                        <div class="task-sheet-inline">
+                            <span>@RepeatEditor.Summary(routine.Days, T)</span>
+                            <button type="button" class="btn btn-link btn-sm" @onclick="StopRepeatingAsync">@T["stop_repeating"]</button>
+                        </div>
+                    }
+                    else if (editingRepeat)
+                    {
+                        <RepeatEditor Days="@(1 << (int)Day.DayOfWeek)" OnSave="RepeatAsync" OnCancel="() => editingRepeat = false" />
+                    }
+                    else
+                    {
+                        <div><button type="button" class="quick-date-chip" @onclick="() => editingRepeat = true">@T["repeat"]</button></div>
+                    }
+                </div>
+            }
+
+            @if (IsTopLevel)
+            {
+                <div class="task-sheet-section">
+                    <span class="form-label task-sheet-label"><NxtIcon Name="square-check" /> @T["subtasks"]</span>
+                    @foreach (var sub in Subtasks)
+                    {
+                        <div class="task-row subtask-row task-sheet-sub" @key="sub.Id">
+                            <input type="checkbox" checked="@sub.IsDone" @onchange="() => ToggleSubtaskAsync(sub.Id)" aria-label="@T["mark_done"]" />
+                            <span class="task-title @(sub.IsDone ? "task-complete" : "")" dir="auto">@sub.Title</span>
+                            <button type="button" class="btn btn-link icon-button task-menu-btn" title="@T["delete"]" aria-label="@($"{T["delete"]}: {sub.Title}")" @onclick="() => RemoveSubtaskAsync(sub.Id)"><NxtIcon Name="x" /></button>
+                        </div>
+                    }
+                    <div class="add-task-row task-sheet-add">
+                        <NxtIcon Name="plus" CssClass="add-task-glyph" />
+                        <input class="add-task-input" dir="auto" placeholder="@T["add_subtask_placeholder"]" @bind="newSubtask" @bind:event="oninput"
+                               @onkeydown="@(async e => { if (e.Key == "Enter") await AddSubtaskAsync(); })" aria-label="@T["add_subtask"]" />
+                    </div>
+                </div>
+            }
+
+            <div class="task-sheet-actions">
+                @if (IsTopLevel && IsDay)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="DuplicateAsync"><NxtIcon Name="copy" /> @T["duplicate_next_day"]</button>
+                }
+                @if (ShowOpenProject)
+                {
+                    <a class="btn btn-outline-secondary btn-sm" href="@($"project/{project.Id}")" @onclick="CloseAsync"><NxtIcon Name="arrow-right" CssClass="flip-rtl" /> @T["open_day"]</a>
+                }
+                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="DeleteAsync"><NxtIcon Name="trash" /> @T["delete"]</button>
+            </div>
+
+            <div class="composer-sheet-actions">
+                <button type="button" class="btn btn-primary" @onclick="CloseAsync">@T["done"]</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter, EditorRequired] public Guid TaskId { get; set; }
+    /// <summary>Shows a link to the task's day or project (when opened from Home).</summary>
+    [Parameter] public bool ShowOpenProject { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Raised after anything was saved, so the page behind can reload.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Project? project;
+    private TaskItem? task;
+    private Routine? routine;
+    private string title = "";
+    private string notes = "";
+    private string newSubtask = "";
+    private bool editingRepeat;
+    private bool closing;
+    private (Guid, Guid) loadedFor;
+
+    private bool IsTopLevel => task?.ParentTaskId is null;
+    private bool IsDay => project?.ScheduleType == TaskScheduleType.DayWeek && project.ScheduleDate is not null;
+    private DateTime Day => (project?.ScheduleDate ?? DateTime.Today).Date;
+    private int TitleRows => Math.Clamp(title.Length / 32 + 1, 1, 4);
+    private IEnumerable<TaskItem> Subtasks => project!.Tasks.Where(sub => sub.ParentTaskId == task!.Id).OrderBy(sub => sub.SortOrder);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == (ProjectId, TaskId)) return;
+        loadedFor = (ProjectId, TaskId);
+        await LoadAsync();
+        title = task?.Title ?? "";
+        notes = task?.Notes ?? "";
+        if (task is null) await OnClose.InvokeAsync();
+    }
+
+    /// <summary>Reads the task again; the title and notes being typed are kept.</summary>
+    private async Task LoadAsync()
+    {
+        project = await ProjectStore.GetProjectAsync(ProjectId);
+        task = project?.Tasks.FirstOrDefault(candidate => candidate.Id == TaskId);
+        routine = IsDay && task is not null
+            ? (await Routines.GetRoutinesAsync()).FirstOrDefault(candidate => candidate.TaskIdFor(Day) == task.Id)
+            : null;
+    }
+
+    /// <summary>Saves the title and notes if they changed. Returns the fresh task, or null if it is gone.</summary>
+    private async Task<(Project Project, TaskItem Task)?> SaveTextAsync()
+    {
+        var fresh = await ProjectStore.GetProjectAsync(ProjectId);
+        var item = fresh?.Tasks.FirstOrDefault(candidate => candidate.Id == TaskId);
+        if (fresh is null || item is null) return null;
+
+        var newTitle = title.Trim();
+        // Notes stay null until first written, then "" when cleared, so the clearing reaches other devices.
+        var newNotes = notes.Trim().Length == 0 ? (item.Notes is null ? null : "") : notes.Trim();
+        if ((newTitle.Length > 0 && newTitle != item.Title) || newNotes != item.Notes)
+        {
+            if (newTitle.Length > 0) item.Title = newTitle;
+            item.Notes = newNotes;
+            await ProjectStore.SaveProjectAsync(fresh);
+        }
+        return (fresh, item);
+    }
+
+    private async Task CloseAsync()
+    {
+        if (closing) return;
+        closing = true;
+        await SaveTextAsync();
+        await OnChanged.InvokeAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    /// <summary>Runs a change that ends with the sheet closed (the task moved, changed id or was deleted).</summary>
+    private async Task FinishAsync(Func<Project, TaskItem, Task> change)
+    {
+        if (closing) return;
+        closing = true;
+        if (await SaveTextAsync() is { } current) await change(current.Project, current.Task);
+        await OnChanged.InvokeAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    private Task MoveToAsync(DateTime date) => date.Date == Day ? Task.CompletedTask : FinishAsync(async (fresh, item) =>
+    {
+        var checkpoint = await Undo.CheckpointAsync();
+        await ProjectStore.MoveTasksToDayAsync(fresh, [item], date);
+        await checkpoint.OfferAsync(T.F("moved_to_day", T.DayName(date)));
+    });
+
+    private Task PickDateAsync(ChangeEventArgs e) =>
+        DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var date) ? MoveToAsync(date) : Task.CompletedTask;
+
+    private Task RepeatAsync(int days) => FinishAsync(async (fresh, item) =>
+    {
+        // The task gets the routine's id for its day, so the sheet closes rather than follow it.
+        await Routines.RepeatTaskAsync(fresh.Id, item.Id, days);
+        Toasts.Show(T.F("repeat_saved", RepeatEditor.Summary(days, T)));
+    });
+
+    private async Task StopRepeatingAsync()
+    {
+        if (routine is not { } stopped) return;
+        await Routines.DeleteRoutineAsync(stopped.Id);
+        routine = null;
+        Toasts.ShowWithAction(T.F("routine_stopped", stopped.Title), T["undo"], async () =>
+        {
+            await Routines.SaveRoutineAsync(stopped);
+            await OnChanged.InvokeAsync();
+        });
+        await OnChanged.InvokeAsync();
+    }
+
+    private Task DuplicateAsync() => FinishAsync(async (fresh, item) =>
+    {
+        var checkpoint = await Undo.CheckpointAsync();
+        await ProjectStore.DuplicateTaskToDayAsync(fresh, item, Day.AddDays(1));
+        await checkpoint.OfferAsync(T["duplicated_next_day"]);
+    });
+
+    private Task DeleteAsync() => FinishAsync(async (fresh, item) =>
+    {
+        var checkpoint = await Undo.CheckpointAsync();
+        fresh.Tasks.RemoveAll(candidate => candidate.Id == item.Id || candidate.ParentTaskId == item.Id);
+        fresh.UpdateArchivedState();
+        await ProjectStore.SaveProjectAsync(fresh);
+        await checkpoint.OfferAsync(T["task_deleted"]);
+    });
+
+    private async Task ToggleDoneAsync()
+    {
+        if (await SaveTextAsync() is not { } current) return;
+        current.Task.IsDone = !current.Task.IsDone;
+        if (current.Task.ParentTaskId is null) current.Project.UpdateArchivedState();
+        await ProjectStore.SaveProjectAsync(current.Project);
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+
+    /// <summary>Applies a change to the freshly read project and saves it (sub-task edits).</summary>
+    private async Task ChangeAsync(Action<Project, TaskItem> change)
+    {
+        if (await SaveTextAsync() is not { } current) return;
+        change(current.Project, current.Task);
+        await ProjectStore.SaveProjectAsync(current.Project);
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+
+    private Task ToggleSubtaskAsync(Guid id) => ChangeAsync((fresh, _) =>
+    {
+        if (fresh.Tasks.FirstOrDefault(sub => sub.Id == id) is { } sub) sub.IsDone = !sub.IsDone;
+    });
+
+    private Task RemoveSubtaskAsync(Guid id) => ChangeAsync((fresh, _) => fresh.Tasks.RemoveAll(sub => sub.Id == id));
+
+    private async Task AddSubtaskAsync()
+    {
+        var text = newSubtask.Trim();
+        if (text.Length == 0) return;
+        newSubtask = "";
+        await ChangeAsync((fresh, item) => fresh.Tasks.Add(new TaskItem
+        {
+            ProjectId = fresh.Id, ParentTaskId = item.Id, Title = text,
+            SortOrder = fresh.Tasks.Count(sub => sub.ParentTaskId == item.Id)
+        }));
+    }
+}

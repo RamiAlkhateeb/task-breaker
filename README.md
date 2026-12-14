@@ -40,3 +40,21 @@ Optional environment variables: `AI_MODEL` (tried first; by default Llama 3.3 70
 
 The Cloudflare account's free Workers AI allowance is shared with its other apps (such as the Makdous photo worker); when it runs out for the day, the function answers 429 `daily_allowance`. Tests: `node --test tests/functions/*.test.mjs`.
 
+## Task notes
+
+Notes on a task sync through a `notes` column on `public.tasks`. Until it exists, notes stay on the device that wrote them and everything else syncs as usual. Add it once in the Supabase SQL Editor:
+
+```sql
+alter table public.tasks add column if not exists notes text;
+```
+
+## Sign-in protection (Cloudflare Turnstile)
+
+Sign-in, sign-up and password reset can show Cloudflare Turnstile's "are you human" check, so bots can't create accounts and use up the built-in AI.
+
+1. Cloudflare dashboard → Turnstile → Add widget, with the site's hostname (e.g. `task-breaker.pages.dev`). Copy the **site key** and **secret key**.
+2. GitHub → Settings → Environments → Task-Breaker-Environment → Variables: add `TURNSTILE_SITE_KEY` (the site key; public by design). Deploy.
+3. Then Supabase → Authentication → Attack Protection: enable CAPTCHA protection, provider Turnstile, with the **secret key**.
+
+Do step 3 only after a deploy that has the site key: once Supabase requires the check, sign-in without it fails. `/api/ai` also caps each network address at 60 requests a day across accounts (`AI_NETWORK_DAILY_LIMIT`).
+

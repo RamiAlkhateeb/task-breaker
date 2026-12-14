@@ -104,6 +104,10 @@
                 <button class="btn btn-primary icon-button" title="@T["add"]" aria-label="@T["add"]" @onclick="AddTask"><NxtIcon Name="arrow-up" /></button>
             }
         </div>
+        @if (sheetTaskId is { } openTask)
+        {
+            <TaskSheet ProjectId="project.Id" TaskId="openTask" OnClose="() => sheetTaskId = null" OnChanged="Load" />
+        }
     }
 </div>
 
@@ -112,58 +116,22 @@
     [SupplyParameterFromQuery(Name = "model")] public string? UsedModel { get; set; }
 
 
-    /// <summary>One top-level task with its sub-tasks, menus and editors.</summary>
+    /// <summary>One top-level task with its sub-tasks. Tapping a task opens its sheet.</summary>
     private RenderFragment TaskGroup(TaskItem t) => @<div class="task-group" @key="t" data-task-id="@t.Id">
-            <div class="swipe-row" data-swipe-id="@(editingId == t.Id ? null : t.Id.ToString())" data-swipe-right=""
+            <div class="swipe-row" data-swipe-id="@t.Id" data-swipe-right=""
                  data-swipe-left="@(project!.ScheduleType == TaskScheduleType.DayWeek && !t.IsDone ? "" : null)"
                  data-label-right="@(t.IsDone ? T["swipe_reopen"] : T["swipe_done"])" data-label-left="@T["swipe_next_day"]">
             <div class="task-row swipe-surface">
                 @if (!t.IsDone) { <span class="drag-handle" title="@T["drag_to_reorder"]" aria-hidden="true"><NxtIcon Name="grip-vertical" /></span> }
                 <input type="checkbox" checked="@t.IsDone" @onchange="() => ToggleTask(t)" aria-label="@T["mark_done"]" />
-                @if (editingId == t.Id)
-                {
-                    <input class="form-control form-control-sm" dir="auto" @bind="editText" @bind:event="oninput"
-                           @onkeydown="@(e => OnEditKeyDown(e, t))" />
-                    <button class="btn btn-outline-primary icon-button" title="@T["save"]" aria-label="@T["save"]" @onclick="() => SaveEdit(t)"><NxtIcon Name="check" /></button>
-                }
-                else
-                {
-                    <div class="task-main">
-                        <span class="task-title @(t.IsDone ? "task-complete" : "") @(ContainsArabic(t.Title) ? "arabic-text" : "")">@t.Title@if (RoutineOf(t) is not null) {<NxtIcon Name="repeat" CssClass="repeat-mark" />}</span>
-                        @if (!string.IsNullOrWhiteSpace(t.ProjectName))
-                        {
-                            <span class="task-project">@t.ProjectName</span>
-                        }
-                    </div>
-                    <button class="btn btn-link icon-button task-menu-btn" title="@T["edit"]" aria-label="@T["edit"]" @onclick="() => StartEdit(t)"><NxtIcon Name="pencil" /></button>
-                    <div class="task-menu-wrap">
-                        <button class="btn btn-link icon-button task-menu-btn" title="@T["more_options"]" aria-label="@T["more_options"]" aria-haspopup="menu" aria-expanded="@(menuFor == t.Id)" @onclick="() => ToggleMenu(t)"><NxtIcon Name="more-vertical" /></button>
-                        @if (menuFor == t.Id)
-                        {
-                            <div class="menu-backdrop" @onclick="CloseMenu"></div>
-                            <div class="task-menu" role="menu">
-                                @if (project!.ScheduleType == TaskScheduleType.DayWeek)
-                                {
-                                    @if (!t.IsDone)
-                                    {
-                                        <button type="button" role="menuitem" @onclick="() => MoveToNextDay(t)"><NxtIcon Name="arrow-right-circle" CssClass="flip-rtl" /> @T["move_next_day"]</button>
-                                    }
-                                    <button type="button" role="menuitem" @onclick="() => DuplicateToNextDay(t)"><NxtIcon Name="copy" /> @T["duplicate_next_day"]</button>
-                                    @if (RoutineOf(t) is { } routine)
-                                    {
-                                        <button type="button" role="menuitem" @onclick="() => StopRepeatingAsync(routine)"><NxtIcon Name="repeat" /> @T["stop_repeating"]</button>
-                                    }
-                                    else
-                                    {
-                                        <button type="button" role="menuitem" @onclick="() => { CloseMenu(); repeatingFor = t.Id; }"><NxtIcon Name="repeat" /> @T["repeat"]</button>
-                                    }
-                                }
-                                <button type="button" role="menuitem" @onclick="() => { CloseMenu(); ToggleAddSubtask(t); }"><NxtIcon Name="plus" /> @T["add_subtask"]</button>
-                                <button type="button" role="menuitem" class="is-danger" @onclick="async () => { CloseMenu(); await DeleteTask(t); }"><NxtIcon Name="trash" /> @T["delete"]</button>
-                            </div>
-                        }
-                    </div>
-                }
+                <button type="button" class="task-main task-open" @onclick="() => sheetTaskId = t.Id">
+                    <span class="task-title @(t.IsDone ? "task-complete" : "") @(ContainsArabic(t.Title) ? "arabic-text" : "")">@t.Title@TaskMarks(t)</span>
+                    @if (!string.IsNullOrWhiteSpace(t.ProjectName))
+                    {
+                        <span class="task-project">@t.ProjectName</span>
+                    }
+                </button>
+                <button class="btn btn-link icon-button task-menu-btn" title="@T["task_details"]" aria-label="@($"{T["task_details"]}: {t.Title}")" @onclick="() => sheetTaskId = t.Id"><NxtIcon Name="more-vertical" /></button>
             </div>
             </div>
 
@@ -171,44 +139,15 @@
             {
                 <div class="task-row subtask-row" @key="sub">
                     <input type="checkbox" checked="@sub.IsDone" @onchange="() => ToggleTask(sub)" aria-label="@T["mark_done"]" />
-                    @if (editingId == sub.Id)
-                    {
-                        <input class="form-control form-control-sm" dir="auto" @bind="editText" @bind:event="oninput"
-                               @onkeydown="@(e => OnEditKeyDown(e, sub))" />
-                        <button class="btn btn-outline-primary icon-button" title="@T["save"]" aria-label="@T["save"]" @onclick="() => SaveEdit(sub)"><NxtIcon Name="check" /></button>
-                    }
-                    else
-                    {
-                        <span class="task-title @(sub.IsDone ? "task-complete" : "") @(ContainsArabic(sub.Title) ? "arabic-text" : "")">@sub.Title</span>
-                        <button class="btn btn-link icon-button task-menu-btn" title="@T["edit"]" aria-label="@T["edit"]" @onclick="() => StartEdit(sub)"><NxtIcon Name="pencil" /></button>
-                        <div class="task-menu-wrap">
-                            <button class="btn btn-link icon-button task-menu-btn" title="@T["more_options"]" aria-label="@T["more_options"]" aria-haspopup="menu" aria-expanded="@(menuFor == sub.Id)" @onclick="() => ToggleMenu(sub)"><NxtIcon Name="more-vertical" /></button>
-                            @if (menuFor == sub.Id)
-                            {
-                                <div class="menu-backdrop" @onclick="CloseMenu"></div>
-                                <div class="task-menu" role="menu">
-                                    <button type="button" role="menuitem" class="is-danger" @onclick="async () => { CloseMenu(); await DeleteTask(sub); }"><NxtIcon Name="trash" /> @T["delete"]</button>
-                                </div>
-                            }
-                        </div>
-                    }
-                </div>
-            }
-
-            @if (repeatingFor == t.Id)
-            {
-                <RepeatEditor Days="@(1 << (int)(project!.ScheduleDate ?? DateTime.Today).DayOfWeek)" OnSave="days => RepeatAsync(t, days)" OnCancel="() => repeatingFor = null" />
-            }
-
-            @if (addingSubtaskFor == t.Id)
-            {
-                <div class="add-subtask-row">
-                    <input class="form-control form-control-sm" dir="auto" placeholder="@T["add_subtask_placeholder"]" @bind="newSubtaskText" @bind:event="oninput"
-                           @onkeydown="@(async e => { if (e.Key == "Enter") await AddSubtask(t); })" />
-                    <button class="btn btn-outline-primary icon-button" title="@T["add_subtask"]" aria-label="@T["add_subtask"]" @onclick="() => AddSubtask(t)"><NxtIcon Name="plus" /></button>
+                    <button type="button" class="task-main task-open" @onclick="() => sheetTaskId = sub.Id">
+                        <span class="task-title @(sub.IsDone ? "task-complete" : "") @(ContainsArabic(sub.Title) ? "arabic-text" : "")">@sub.Title@TaskMarks(sub)</span>
+                    </button>
                 </div>
             }
         </div>;
+
+    /// <summary>Small marks after a title: repeats, has notes.</summary>
+    private RenderFragment TaskMarks(TaskItem t) => @<text>@if (RoutineOf(t) is not null) {<NxtIcon Name="repeat" CssClass="task-mark" />}@if (!string.IsNullOrWhiteSpace(t.Notes)) {<NxtIcon Name="file-text" CssClass="task-mark" />}</text>;
 
     private Project? project;
     private ElementReference container;
@@ -216,15 +155,11 @@
     private bool sortAttached;
     private bool editingDate;
     private DotNetObjectReference<ProjectDetail>? self;
-    private Guid? editingId;
-    private string editText = "";
     private bool isEditingTitle;
     private string editTitleText = "";
     private bool showCompleted;
-    private Guid? menuFor;
     private string newTaskText = "";
-    private Guid? addingSubtaskFor;
-    private string newSubtaskText = "";
+    private Guid? sheetTaskId;
 
     private static bool ContainsArabic(string text) => text.Any(character =>
         (character >= '؀' && character <= 'ۿ') ||
@@ -294,35 +229,11 @@
     }
 
     private List<Routine> routines = [];
-    private Guid? repeatingFor;
-
     /// <summary>The routine this task was added by (or made into), if any.</summary>
     private Routine? RoutineOf(TaskItem task) =>
         project?.ScheduleType == TaskScheduleType.DayWeek && project.ScheduleDate is { } date
             ? routines.FirstOrDefault(routine => routine.TaskIdFor(date) == task.Id)
             : null;
-
-    private async Task RepeatAsync(TaskItem task, int days)
-    {
-        repeatingFor = null;
-        if (project is null) return;
-        await Routines.RepeatTaskAsync(project.Id, task.Id, days);
-        Toasts.Show(T.F("repeat_saved", RepeatEditor.Summary(days, T)));
-        await Load();
-    }
-
-    private async Task StopRepeatingAsync(Routine routine)
-    {
-        CloseMenu();
-        await Routines.DeleteRoutineAsync(routine.Id);
-        await Load();
-        Toasts.ShowWithAction(T.F("routine_stopped", routine.Title), T["undo"], async () =>
-        {
-            await Routines.SaveRoutineAsync(routine);
-            await Load();
-            await InvokeAsync(StateHasChanged);
-        });
-    }
 
     private async Task Load()
     {
@@ -345,38 +256,8 @@
         await Load();
     }
 
-    private void ToggleMenu(TaskItem t) => menuFor = menuFor == t.Id ? null : t.Id;
-
-    private void CloseMenu() => menuFor = null;
-
-    private async Task DuplicateToNextDay(TaskItem t)
-    {
-        menuFor = null;
-        if (project is null) return;
-        var target = await ProjectStore.GetOrCreateDayProjectAsync((project.ScheduleDate ?? DateTime.Today).Date.AddDays(1));
-
-        var copy = new TaskItem
-        {
-            Title = t.Title,
-            ProjectName = t.ProjectName,
-            SortOrder = target.Tasks.Count(x => x.ParentTaskId is null)
-        };
-        target.Tasks.Add(copy);
-        target.IsArchived = false;
-        await ProjectStore.SaveProjectAsync(target);
-
-        var subtasks = project.Tasks.Where(x => x.ParentTaskId == t.Id).OrderBy(x => x.SortOrder).ToList();
-        if (subtasks.Count > 0)
-        {
-            foreach (var (sub, index) in subtasks.Select((sub, index) => (sub, index)))
-                target.Tasks.Add(new TaskItem { ParentTaskId = copy.Id, Title = sub.Title, SortOrder = index });
-            await ProjectStore.SaveProjectAsync(target);
-        }
-    }
-
     private async Task MoveToNextDay(TaskItem t)
     {
-        menuFor = null;
         if (project is null) return;
         var checkpoint = await Undo.CheckpointAsync();
         await ProjectStore.MoveTasksToDayAsync(project, [t], (project.ScheduleDate ?? DateTime.Today).Date.AddDays(1));
@@ -423,24 +304,6 @@
         await Load();
     }
 
-    private void StartEdit(TaskItem t)
-    {
-        editingId = t.Id;
-        editText = t.Title;
-    }
-
-    private async Task SaveEdit(TaskItem t)
-    {
-        t.Title = editText;
-        if (project is not null) await ProjectStore.SaveProjectAsync(project);
-        editingId = null;
-    }
-
-    private async Task OnEditKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, TaskItem t)
-    {
-        if (e.Key == "Enter") await SaveEdit(t);
-    }
-
     private void StartEditTitle()
     {
         editTitleText = project?.Title ?? "";
@@ -464,15 +327,6 @@
         if (e.Key == "Enter") await SaveTitleEdit();
     }
 
-    private async Task DeleteTask(TaskItem t)
-    {
-        if (project is null) return;
-        var checkpoint = await Undo.CheckpointAsync();
-        project.Tasks.RemoveAll(x => x.Id == t.Id || x.ParentTaskId == t.Id);
-        await ProjectStore.SaveProjectAsync(project);
-        await checkpoint.OfferAsync(T["task_deleted"]);
-    }
-
     private async Task AddTask()
     {
         if (string.IsNullOrWhiteSpace(newTaskText) || project is null) return;
@@ -484,25 +338,5 @@
         });
         await ProjectStore.SaveProjectAsync(project);
         newTaskText = "";
-    }
-
-    private void ToggleAddSubtask(TaskItem parent)
-    {
-        addingSubtaskFor = addingSubtaskFor == parent.Id ? null : parent.Id;
-        newSubtaskText = "";
-    }
-
-    private async Task AddSubtask(TaskItem parent)
-    {
-        if (string.IsNullOrWhiteSpace(newSubtaskText) || project is null) return;
-        project.Tasks.Add(new TaskItem
-        {
-            ProjectId = project.Id,
-            ParentTaskId = parent.Id,
-            Title = newSubtaskText,
-            SortOrder = project.Tasks.Count(c => c.ParentTaskId == parent.Id)
-        });
-        await ProjectStore.SaveProjectAsync(project);
-        newSubtaskText = "";
     }
 }

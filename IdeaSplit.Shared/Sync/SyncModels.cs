@@ -92,10 +92,15 @@ public sealed class TaskRow
     [JsonPropertyName("project_name")] public string? ProjectName { get; set; }
     [JsonPropertyName("is_done")] public bool IsDone { get; set; }
     [JsonPropertyName("sort_order")] public int SortOrder { get; set; }
+    /// <summary>
+    /// Left out of the upload when null, so tasks without notes still sync to a database that doesn't have the
+    /// <c>notes</c> column yet. Null in a download means the server has none, not that they were cleared.
+    /// </summary>
+    [JsonPropertyName("notes"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Notes { get; set; }
     [JsonPropertyName("updated_at")] public DateTimeOffset UpdatedAt { get; set; }
     [JsonPropertyName("deleted")] public bool Deleted { get; set; }
 
-    public static TaskRow From(TaskItem task, Guid userId) => new()
+    public static TaskRow From(TaskItem task, Guid userId, bool includeNotes = true) => new()
     {
         Id = task.Id,
         UserId = userId,
@@ -105,6 +110,7 @@ public sealed class TaskRow
         ProjectName = task.ProjectName,
         IsDone = task.IsDone,
         SortOrder = task.SortOrder,
+        Notes = includeNotes ? task.Notes : null,
         UpdatedAt = new DateTimeOffset(DateTime.SpecifyKind(task.UpdatedAt, DateTimeKind.Utc)),
         Deleted = false
     };

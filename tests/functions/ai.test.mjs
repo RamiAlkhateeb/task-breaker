@@ -12,17 +12,22 @@ function setup(run) {
         AI_LIMITS: { get: async key => kv.get(key) ?? null, put: async (key, value) => kv.set(key, value) },
         ASSETS: { fetch: async () => new Response(JSON.stringify({ Supabase: { Url: "https://x.supabase.co", PublishableKey: "pk" } })) }
     };
-    globalThis.fetch = async (url, options) => options.headers.Authorization === "Bearer good"
-        ? new Response(JSON.stringify({ id: "user-1" }))
-        : new Response("{}", { status: 401 });
-    const call = async (token = "good", body = { prompt: "Plan a party", schema }) => {
+    // "good" and "user-N" tokens are valid accounts (user-N is account N); anything else is refused.
+    globalThis.fetch = async (url, options) => {
+        const token = options.headers.Authorization.replace("Bearer ", "");
+        return token === "good" || token.startsWith("user-")
+            ? new Response(JSON.stringify({ id: token === "good" ? "user-1" : token }))
+            : new Response("{}", { status: 401 });
+    };
+    const call = async (token = "good", body = { prompt: "Plan a party", schema }, ip = "203.0.113.7") => {
+        const headers = { "CF-Connecting-IP": ip, ...(token ? { Authorization: `Bearer ${token}` } : {}) };
         const response = await onRequestPost({
-            request: new Request("https://task-breaker.pages.dev/api/ai", { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) }),
+            request: new Request("https://task-breaker.pages.dev/api/ai", { method: "POST", headers, body: JSON.stringify(body) }),
             env
         });
         return { status: response.status, body: await response.json() };
     };
-    return { call, used: () => Number([...kv.values()][0] ?? 0) };
+    return { call, used: () => Number([...kv.entries()].find(([key]) => !key.startsWith("net:"))?.[1] ?? 0), kv };
 }
 
 test("requests need a signed-in user", async () => {
@@ -72,4 +77,14 @@ test("Gemini schemas become JSON Schema", () => {
         { type: "object", properties: { action: { type: "string", enum: ["add"] } }, required: ["action"] });
     assert.equal(readJson("no json"), null);
     assert.deepEqual(readJson('text {"a":1} text'), { a: 1 });
+});
+
+test("one network can't get past 60 a day by making more accounts", async () => {
+    const { call } = setup(async () => ({ response: { tasks: ["a"] } }));
+    for (let account = 0; account < 3; account++)
+        for (let i = 0; i < 20; i++) assert.equal((await call(`user-${account}`)).status, 200);
+    const blocked = await call("user-99");
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.body.error, "network_limit");
+    assert.equal((await call("user-99", undefined, "198.51.100.2")).status, 200);
 });

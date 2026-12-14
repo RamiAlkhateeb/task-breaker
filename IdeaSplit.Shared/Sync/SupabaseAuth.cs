@@ -47,22 +47,32 @@ public sealed class SupabaseAuth
         catch (JsonException) { Session = null; }
     }
 
+    /// <summary>
+    /// Adds the Cloudflare Turnstile token Supabase checks when CAPTCHA protection is on (Authentication → Attack
+    /// Protection). Without a token the request is sent as before, which works while protection is off.
+    /// </summary>
+    private static Dictionary<string, object> WithCaptcha(Dictionary<string, object> body, string? captchaToken)
+    {
+        if (!string.IsNullOrEmpty(captchaToken)) body["gotrue_meta_security"] = new Dictionary<string, string> { ["captcha_token"] = captchaToken };
+        return body;
+    }
+
     /// <summary>Signs in with email and password. Returns an error message, or null on success.</summary>
-    public Task<string?> SignInAsync(string email, string password) =>
-        StartSessionAsync($"{_config.BaseUrl}/auth/v1/token?grant_type=password", email, password);
+    public Task<string?> SignInAsync(string email, string password, string? captchaToken = null) =>
+        StartSessionAsync($"{_config.BaseUrl}/auth/v1/token?grant_type=password", email, password, captchaToken);
 
     /// <summary>
     /// Creates an account. With email confirmation turned off in Supabase the user is signed in straight away.
     /// Returns an error message, or null on success.
     /// </summary>
-    public Task<string?> SignUpAsync(string email, string password) =>
-        StartSessionAsync($"{_config.BaseUrl}/auth/v1/signup", email, password);
+    public Task<string?> SignUpAsync(string email, string password, string? captchaToken = null) =>
+        StartSessionAsync($"{_config.BaseUrl}/auth/v1/signup", email, password, captchaToken);
 
-    private async Task<string?> StartSessionAsync(string url, string email, string password)
+    private async Task<string?> StartSessionAsync(string url, string email, string password, string? captchaToken)
     {
         try
         {
-            using var response = await SendAsync(HttpMethod.Post, url, new { email = email.Trim(), password }, bearer: null);
+            using var response = await SendAsync(HttpMethod.Post, url, WithCaptcha(new() { ["email"] = email.Trim(), ["password"] = password }, captchaToken), bearer: null);
             if (!response.IsSuccessStatusCode) return await ErrorMessageAsync(response);
             var tokens = await response.Content.ReadFromJsonAsync<TokenResponse>();
             // Sign-up without a session means the project still requires confirming the email first.
@@ -74,12 +84,12 @@ public sealed class SupabaseAuth
     }
 
     /// <summary>Emails a link to choose a new password. Returns an error message, or null on success.</summary>
-    public async Task<string?> SendPasswordResetAsync(string email, string redirectTo)
+    public async Task<string?> SendPasswordResetAsync(string email, string redirectTo, string? captchaToken = null)
     {
         try
         {
             var url = $"{_config.BaseUrl}/auth/v1/recover?redirect_to={Uri.EscapeDataString(redirectTo)}";
-            using var response = await SendAsync(HttpMethod.Post, url, new { email = email.Trim() }, bearer: null);
+            using var response = await SendAsync(HttpMethod.Post, url, WithCaptcha(new() { ["email"] = email.Trim() }, captchaToken), bearer: null);
             return response.IsSuccessStatusCode ? null : await ErrorMessageAsync(response);
         }
         catch (HttpRequestException) { return NetworkError; }

@@ -33,6 +33,8 @@ public sealed class SupabaseSync : IDisposable
     /// they stay on this device (and keep working) instead of failing every sync.
     /// </summary>
     private bool _routinesTableMissing;
+    /// <summary>Set when the server's tasks table has no <c>notes</c> column yet: notes then stay on this device.</summary>
+    private bool _notesColumnMissing;
     private bool _running;
     private bool _again;
 
@@ -168,7 +170,15 @@ public sealed class SupabaseSync : IDisposable
             await UpsertAsync(token, "projects", chunk.Select(project => ProjectRow.From(project, userId)));
         var orderedTasks = pending.Tasks.OrderBy(task => task.ParentTaskId is null ? 0 : 1);
         foreach (var chunk in orderedTasks.Chunk(ChunkSize))
-            await UpsertAsync(token, "tasks", chunk.Select(task => TaskRow.From(task, userId)));
+        {
+            var rows = chunk.Select(task => TaskRow.From(task, userId, includeNotes: !_notesColumnMissing)).ToList();
+            if (!await UpsertAsync(token, "tasks", rows, optionalColumn: _notesColumnMissing ? null : "notes"))
+            {
+                _notesColumnMissing = true;
+                foreach (var row in rows) row.Notes = null;
+                await UpsertAsync(token, "tasks", rows);
+            }
+        }
         foreach (var chunk in pending.Routines.Chunk(ChunkSize))
         {
             if (!await UpsertAsync(token, Tombstone.Routines, chunk.Select(routine => RoutineRow.From(routine, userId)), optional: true))
@@ -195,14 +205,20 @@ public sealed class SupabaseSync : IDisposable
         await _store.MarkPushedAsync(pending);
     }
 
-    /// <summary>Returns false (instead of failing) for an <paramref name="optional"/> table that doesn't exist.</summary>
-    private async Task<bool> UpsertAsync<T>(string token, string table, IEnumerable<T> rows, bool optional = false)
+    /// <summary>
+    /// Returns false (instead of failing) for an <paramref name="optional"/> table that doesn't exist, or when the
+    /// server lacks <paramref name="optionalColumn"/> (PGRST204 "Could not find the '…' column").
+    /// </summary>
+    private async Task<bool> UpsertAsync<T>(string token, string table, IEnumerable<T> rows, bool optional = false, string? optionalColumn = null)
     {
         using var request = _auth.CreateRequest(HttpMethod.Post, $"{_config.BaseUrl}/rest/v1/{table}?on_conflict=id", token);
         request.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
         request.Content = JsonContent.Create(rows.ToList());
         using var response = await _http.SendAsync(request);
         if (optional && IsMissingTable(response)) return false;
+        if (optionalColumn is not null && response.StatusCode == System.Net.HttpStatusCode.BadRequest
+            && (await response.Content.ReadAsStringAsync()).Contains($"'{optionalColumn}' column", StringComparison.Ordinal))
+            return false;
         await EnsureSuccessAsync(response);
         return true;
     }

@@ -376,11 +376,11 @@ public partial class LocalStorageProjectStore : IProjectStore, ISyncStore
 
     private static bool SameTask(TaskItem a, TaskItem b) =>
         a.ProjectId == b.ProjectId && a.ParentTaskId == b.ParentTaskId && a.Title == b.Title
-        && a.ProjectName == b.ProjectName && a.IsDone == b.IsDone && a.SortOrder == b.SortOrder;
+        && a.ProjectName == b.ProjectName && a.IsDone == b.IsDone && a.SortOrder == b.SortOrder && a.Notes == b.Notes;
 
     private static bool SameTask(TaskItem local, TaskRow row) =>
         local.ParentTaskId == row.ParentTaskId && local.Title == row.Title && local.ProjectName == row.ProjectName
-        && local.IsDone == row.IsDone && local.SortOrder == row.SortOrder;
+        && local.IsDone == row.IsDone && local.SortOrder == row.SortOrder && (row.Notes is null || local.Notes == row.Notes);
 
     private static void ApplyProject(Project local, ProjectRow row)
     {
@@ -402,6 +402,7 @@ public partial class LocalStorageProjectStore : IProjectStore, ISyncStore
         local.ProjectName = row.ProjectName;
         local.IsDone = row.IsDone;
         local.SortOrder = row.SortOrder;
+        if (row.Notes is not null) local.Notes = row.Notes;
         local.UpdatedAt = row.UpdatedAt.UtcDateTime;
         local.IsDirty = false;
     }
@@ -416,7 +417,7 @@ public partial class LocalStorageProjectStore : IProjectStore, ISyncStore
     private static TaskItem CopyTask(TaskItem task) => new()
     {
         Id = task.Id, ProjectId = task.ProjectId, ParentTaskId = task.ParentTaskId, Title = task.Title,
-        ProjectName = task.ProjectName, IsDone = task.IsDone, SortOrder = task.SortOrder,
+        ProjectName = task.ProjectName, IsDone = task.IsDone, SortOrder = task.SortOrder, Notes = task.Notes,
         UpdatedAt = task.UpdatedAt, IsDirty = task.IsDirty
     };
 
